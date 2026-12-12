@@ -1,0 +1,3436 @@
+{
+  "name": "Desert Roof Concepts \u2014 AI Business Automation",
+  "nodes": [
+    {
+      "id": "097d8bf5-21a3-4c69-9811-727e197974ef",
+      "name": "Sticky \u2014 Setup Read First",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ],
+      "parameters": {
+        "content": "## SETUP \u2014 Desert Roof Concepts\nReplace every PASTE_YOUR_... placeholder. Connect Google Sheets, Gmail, Google Calendar and OpenAI credentials in n8n (never paste keys into nodes). Create Sheet tabs: Leads, CRM, Appointments, SupportLog, Estimates, Invoices, Projects, ErrorLog (headers in README). Set this workflow as its own Error Workflow in Settings so the Error Trigger logs failures. Webhook callers must send header x-webhook-secret.",
+        "height": 200,
+        "width": 900,
+        "color": 4
+      }
+    },
+    {
+      "id": "8f23c3c9-bea0-480e-b6cf-44dd5663cae0",
+      "name": "Webhook \u2014 Desert Roof Intake",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "desert-roof-concepts",
+        "responseMode": "responseNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "0b8d52e9-1c72-4d51-84aa-3dc31923a29d",
+      "name": "Verify Webhook Secret",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst SECRET='PASTE_YOUR_WEBHOOK_SECRET_HERE'; // same value callers send in x-webhook-secret header\nconst h=$input.first().json.headers||{};\nconst given=String(h['x-webhook-secret']||h['X-Webhook-Secret']||'');\nconst ok=SECRET.indexOf('PASTE_')!==0 && given.length>0 && given===SECRET;\nreturn [{json:{authorized:ok,body:$input.first().json.body||$input.first().json}}];\n"
+      }
+    },
+    {
+      "id": "38e3d05d-de9e-4d81-afd8-6c9549692b0b",
+      "name": "Authorized?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "b05f5a9e-89a8-4692-8cc0-a6619bcc194c",
+              "leftValue": "={{ $json.authorized }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fbc3af75-713c-4491-b2c4-69d2a6f6ba9f",
+      "name": "Respond \u2014 Unauthorized",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        780,
+        180
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:false,error:\"unauthorized\"}) }}",
+        "responseCode": 401
+      }
+    },
+    {
+      "id": "86dab851-ee2b-4789-b83b-2c5a66008ee4",
+      "name": "Validate and Normalize Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        -60
+      ],
+      "parameters": {
+        "jsCode": "\nconst b=$input.first().json.body||{};\nconst s=(v,max)=>String(v==null?'':v).trim().slice(0,max||500);\nconst TYPES=['lead_inquiry','support_question','schedule_inspection','estimate_request','estimate_decision','invoice_request','payment_confirmation','project_status_update','customer_reply'];\nconst SERVICES=['roof_repair','roof_replacement','new_roof','roof_inspection','leak_repair','gutter_service','storm_damage','other'];\nconst STATUSES=['New Lead','Contacted','Inspection Scheduled','Estimate Sent','Approved','In Progress','Completed'];\nconst email=s(b.email,200).toLowerCase();\nconst errors=[];\nconst event_type=s(b.event_type,50);\nif(!TYPES.includes(event_type))errors.push('event_type must be one of: '+TYPES.join(', '));\nconst needsCustomer=['lead_inquiry','support_question','schedule_inspection','estimate_request','customer_reply'].includes(event_type);\nif(needsCustomer&&!s(b.name,120))errors.push('name is required');\nif(needsCustomer&&!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email))errors.push('valid email is required');\nif(event_type==='lead_inquiry'&&!s(b.phone,30))errors.push('phone is required');\nif(event_type==='lead_inquiry'&&!s(b.address,300))errors.push('address is required');\nconst service=s(b.service,50)||'other';\nif(!SERVICES.includes(service))errors.push('service must be one of: '+SERVICES.join(', '));\nif(event_type==='support_question'&&!s(b.question||b.message,2000))errors.push('question is required');\nif(event_type==='schedule_inspection'&&!s(b.requested_datetime,50))errors.push('requested_datetime is required (ISO 8601)');\nif(event_type==='estimate_decision'&&!s(b.estimate_id,80))errors.push('estimate_id is required');\nif(event_type==='estimate_decision'&&!['approved','rejected'].includes(s(b.decision,20)))errors.push('decision must be approved or rejected');\nif(event_type==='invoice_request'&&!s(b.estimate_id,80))errors.push('estimate_id is required');\nif(event_type==='payment_confirmation'&&!s(b.invoice_id,80))errors.push('invoice_id is required');\nif(event_type==='project_status_update'&&!STATUSES.includes(s(b.status,50)))errors.push('status must be one of: '+STATUSES.join(', '));\nreturn [{json:{valid:errors.length===0,errors,event_type,name:s(b.name,120),email,phone:s(b.phone,30),address:s(b.address,300),service,project_description:s(b.project_description||b.description,2000),question:s(b.question||b.message,2000),requested_datetime:s(b.requested_datetime,50),estimate_id:s(b.estimate_id,80),decision:s(b.decision,20),invoice_id:s(b.invoice_id,80),project_id:s(b.project_id,80),status:s(b.status,50),reply_type:s(b.reply_type,30),message:s(b.message,2000),roof_size_sqft:Number(b.roof_size_sqft)||0,roof_material:s(b.roof_material,80),payment_reference:s(b.payment_reference,120),payment_amount:Number(b.payment_amount)||0,payment_confirmed_by:s(b.payment_confirmed_by,120),source:s(b.source,80)||'website',received_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "f851dc13-40c7-44e3-b0b7-6d24ee10cbb0",
+      "name": "Valid Event?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1040,
+        -60
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "8e3ebb7e-d5cc-4290-81aa-cead7cf4174a",
+              "leftValue": "={{ $json.valid }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "595f2622-44bb-4866-8272-cafaa6c71144",
+      "name": "Respond \u2014 Invalid Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1040,
+        180
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:false,error:\"validation_failed\",details:$json.errors}) }}",
+        "responseCode": 400
+      }
+    },
+    {
+      "id": "383f1e16-0936-4fa1-9ed7-4d2967d1b6db",
+      "name": "Switch \u2014 Route Event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1300,
+        -60
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "a5af4e4d-492a-4ae8-a746-13d2fb49d775",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "lead_inquiry",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "lead_inquiry"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "944cdc6e-4a8a-4251-b093-5837df1400f6",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "support_question",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "support_question"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "3604eaab-c9fc-4211-a9af-7da76e67035a",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "schedule_inspection",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "schedule_inspection"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "d9c77e31-b1b0-42a5-8287-7bb6a97f996b",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "estimate_request",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "estimate_request"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "1d47d501-ee1c-49b0-9428-cb67c0abb259",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "estimate_decision",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "estimate_decision"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "ed18205a-b453-4e76-a1bd-47ffd301c74e",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "invoice_request",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "invoice_request"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "c6f9016e-c2e4-4d26-896d-d8486019d0a0",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "payment_confirmation",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "payment_confirmation"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "9ea5a1d0-2442-4f3a-a8dc-8608386ab6c9",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "project_status_update",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "project_status_update"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict"
+                },
+                "conditions": [
+                  {
+                    "id": "82bec613-ca9c-45ec-9d09-a213eaf73079",
+                    "leftValue": "={{ $json.event_type }}",
+                    "rightValue": "customer_reply",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "customer_reply"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "d2fec645-1ac6-4171-b8ef-14ed80e9f60b",
+      "name": "Respond \u2014 Unknown Event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        1300,
+        180
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:false,error:\"unknown_event_type\"}) }}",
+        "responseCode": 400
+      }
+    },
+    {
+      "id": "0544655b-95c2-40c2-9197-71bdbadbdfbe",
+      "name": "Sticky \u2014 1 Lead Capture and 3 CRM",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        220
+      ],
+      "parameters": {
+        "content": "## 1. LEAD CAPTURE + 3. CRM (Sheets)\nLead is validated, checked against CRM by email/phone (no duplicates), stored in Leads + CRM with status New Lead, team notified by email.",
+        "height": 150,
+        "width": 760,
+        "color": 5
+      }
+    },
+    {
+      "id": "9040b066-7a91-4f71-90b5-744863ec69d1",
+      "name": "Read CRM \u2014 Dedup Check",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1560,
+        420
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "2db14e9e-d3da-4cb4-a6ab-a52708cf713f",
+      "name": "Check Duplicate Customer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        420
+      ],
+      "parameters": {
+        "jsCode": "\nconst lead=$('Validate and Normalize Event').first().json;\nconst rows=$input.all().map(i=>i.json);\nconst found=rows.find(r=>(r.email&&String(r.email).toLowerCase()===lead.email)||(r.phone&&lead.phone&&String(r.phone).replace(/\\D/g,'')===lead.phone.replace(/\\D/g,'')));\nconst now=new Date().toISOString();\nreturn [{json:{...lead,is_existing:!!found,customer_id:found?(found.customer_id||lead.email):('CUST-'+Date.now()),status:found?(found.status||'New Lead'):'New Lead',created_at:found?(found.created_at||now):now,updated_at:now,last_contact_at:now,followup_status:'active',followup_count:Number(found&&found.followup_count)||0,estimate_status:(found&&found.estimate_status)||'',invoice_status:(found&&found.invoice_status)||'',project_status:(found&&found.project_status)||''}}];\n"
+      }
+    },
+    {
+      "id": "217bcbb6-958e-4121-b841-304810b2a761",
+      "name": "Existing Customer?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        420
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "3b3bf5ef-6d3c-4d4c-a256-1fc7ee9fcbc6",
+              "leftValue": "={{ $json.is_existing }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4f066e8b-d064-45de-be56-76c463175870",
+      "name": "CRM \u2014 Update Existing Customer",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2340,
+        330
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "eb14b3de-5be2-40c3-a904-60c41e31058d",
+      "name": "CRM \u2014 Create New Customer",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2340,
+        510
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "8ba85a81-4a2f-4723-93de-b8ae78e1ddc9",
+      "name": "Store Lead in Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2600,
+        420
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Leads",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "d4011249-32cf-4114-9690-f2424db39aa4",
+      "name": "Notify Team \u2014 New Lead",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2860,
+        420
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "PASTE_YOUR_TEAM_EMAIL_HERE",
+        "subject": "={{ 'New roofing lead: ' + $json.name + ' (' + $json.service + ')' }}",
+        "emailType": "text",
+        "message": "={{ 'New lead for Desert Roof Concepts.\\nName: '+$json.name+'\\nEmail: '+$json.email+'\\nPhone: '+$json.phone+'\\nAddress: '+$json.address+'\\nService: '+$json.service+'\\nProject: '+$json.project_description+'\\nCRM status: '+$json.status }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "102fe286-cac0-4dc5-8b43-6131f65070ac",
+      "name": "Respond \u2014 Lead Received",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        420
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,message:\"Thank you. Your inquiry was received.\",customer_id:$\"Check Duplicate Customer\").first().json.customer_id}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "93cb44de-da01-472a-a354-c16e6be4c4cc",
+      "name": "Sticky \u2014 2 AI Customer Support",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        700
+      ],
+      "parameters": {
+        "content": "## 2. AI CUSTOMER SUPPORT\nOpenAI agent answers roofing questions, asks for missing info, never invents prices/guarantees/policies, escalates complex or pricing requests to a human.",
+        "height": 150,
+        "width": 760,
+        "color": 6
+      }
+    },
+    {
+      "id": "be499fa0-d423-4ed9-8b72-0f8c7b6fb5df",
+      "name": "AI Agent \u2014 Customer Support",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        1560,
+        900
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Customer: {{ $json.name }} ({{ $json.email }}). Service interest: {{ $json.service }}. Question: {{ $json.question }}. Project details: {{ $json.project_description }}. Reply with STRICT JSON only: {\"reply\": string, \"escalate\": boolean, \"missing_info\": [strings], \"summary\": string}.",
+        "options": {
+          "systemMessage": "You are the customer-support assistant for Desert Roof Concepts, a roofing company. Answer questions about roofing services (repair, replacement, inspection, leak repair, gutters, storm damage) helpfully and briefly. Understand the customer's requirement; if key information is missing (address, roof type, problem details, preferred inspection time), ask follow-up questions and list them in missing_info. NEVER invent prices, discounts, guarantees, warranties, timelines, or company policies \u2014 if asked, say a team member will confirm and set escalate=true. Escalate (escalate=true) for complaints, emergencies, insurance/legal questions, price quotes, or anything you are unsure about. Never ask for passwords, one-time codes, or card details."
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "id": "59503f12-e576-4879-8288-dc984e57dbed",
+      "name": "OpenAI Chat Model \u2014 Support",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1560,
+        1080
+      ],
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "options": {
+          "temperature": 0.3
+        }
+      }
+    },
+    {
+      "id": "14e41092-525d-43fd-8178-aa5ae32a5beb",
+      "name": "Parse AI Support Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        900
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev=$('Validate and Normalize Event').first().json;\nlet out={reply:'',escalate:true,missing_info:[],summary:''};\ntry{const raw=String($input.first().json.output||'').replace(/```json|```/g,'').trim();const p=JSON.parse(raw);\nout={reply:String(p.reply||''),escalate:p.escalate===true||!p.reply,missing_info:Array.isArray(p.missing_info)?p.missing_info:[],summary:String(p.summary||'')};}\ncatch(e){out.reply='Thank you for contacting Desert Roof Concepts. A team member will reply shortly.';}\nreturn [{json:{...ev,...out,missing_info:out.missing_info.join(', '),logged_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "e99c0b0c-f8ad-4739-9856-f2f55ae8da3a",
+      "name": "Log Support Conversation",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2080,
+        900
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "SupportLog",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "e4351ad4-88f2-49fb-977f-a38a5d1bef25",
+      "name": "Escalate to Human?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2340,
+        900
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "e3a2400c-f678-49bc-89a4-e24daba9faa1",
+              "leftValue": "={{ $json.escalate }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e33631fb-8c2d-46c4-8937-f523373ee1db",
+      "name": "Escalate to Human Employee",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        810
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "PASTE_YOUR_TEAM_EMAIL_HERE",
+        "subject": "={{ 'Human follow-up needed: ' + $json.name }}",
+        "emailType": "text",
+        "message": "={{ 'AI support escalated this customer.\\nName: '+$json.name+'\\nEmail: '+$json.email+'\\nQuestion: '+$json.question+'\\nAI summary: '+$json.summary+'\\nMissing info: '+$json.missing_info }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "e8ac1c34-07d8-4c4e-9ec9-68ef5b4af4cf",
+      "name": "Send AI Reply to Customer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        990
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "Re: Your question \u2014 Desert Roof Concepts",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\n'+$json.reply+'\\n\\n\u2014 Desert Roof Concepts' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "d938fa69-d227-40ac-964c-3a339e348f43",
+      "name": "Respond \u2014 Support Answer",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2860,
+        900
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,reply:$\"Parse AI Support Reply\").first().json.reply,escalated:$\"Parse AI Support Reply\").first().json.escalate}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "ca18b7a2-f44d-4da4-b25b-885691aad35b",
+      "name": "Sticky \u2014 4 Appointment Scheduling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        1180
+      ],
+      "parameters": {
+        "content": "## 4. APPOINTMENT SCHEDULING\nChecks Google Calendar for conflicts, books a 60-minute roof inspection, updates CRM to Inspection Scheduled, emails confirmation. Busy slot = alternatives email, no booking.",
+        "height": 150,
+        "width": 760,
+        "color": 7
+      }
+    },
+    {
+      "id": "d706753c-b322-4ead-b819-a6cb14fb2424",
+      "name": "Prepare Inspection Slot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        1380
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev=$input.first().json;\nconst start=new Date(ev.requested_datetime);\nif(isNaN(start)||start<new Date())throw new Error('requested_datetime must be a valid future ISO date-time');\nconst end=new Date(start.getTime()+60*60000);\nconst dayStart=new Date(start);dayStart.setHours(0,0,0,0);\nconst dayEnd=new Date(start);dayEnd.setHours(23,59,59,999);\nreturn [{json:{...ev,start_iso:start.toISOString(),end_iso:end.toISOString(),day_start:dayStart.toISOString(),day_end:dayEnd.toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "92356400-914c-4e03-98c7-2e9e1f3e63cf",
+      "name": "Calendar \u2014 Get Day Events",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        1820,
+        1380
+      ],
+      "parameters": {
+        "resource": "calendar",
+        "operation": "getAll",
+        "calendarId": "PASTE_YOUR_GOOGLE_CALENDAR_ID_HERE",
+        "timeMin": "={{ $json.day_start }}",
+        "timeMax": "={{ $json.day_end }}",
+        "returnAll": true,
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "33a9059f-d889-41d3-a3c2-20aa9e64e2f5",
+      "name": "Check Slot Availability",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        1380
+      ],
+      "parameters": {
+        "jsCode": "\nconst req=$('Prepare Inspection Slot').first().json;\nconst s=new Date(req.start_iso),e=new Date(req.end_iso);\nconst events=$input.all().map(i=>i.json).filter(x=>x.start);\nconst busy=events.some(x=>{const es=new Date(x.start.dateTime||x.start.date||x.start),ee=new Date(x.end&&(x.end.dateTime||x.end.date)||x.end);return s<ee&&e>es;});\nreturn [{json:{...req,available:!busy}}];\n"
+      }
+    },
+    {
+      "id": "232c7f17-09c2-4b51-9006-d8fca8a48672",
+      "name": "Slot Available?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2340,
+        1380
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "734f4dbf-3302-4763-8d19-abc5b152ca60",
+              "leftValue": "={{ $json.available }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8437897d-0136-46a0-9e63-0f8961cc28b3",
+      "name": "Calendar \u2014 Book Roof Inspection",
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.4,
+      "position": [
+        2600,
+        1290
+      ],
+      "parameters": {
+        "resource": "event",
+        "operation": "create",
+        "calendarId": "PASTE_YOUR_GOOGLE_CALENDAR_ID_HERE",
+        "start": "={{ $json.start_iso }}",
+        "end": "={{ $json.end_iso }}",
+        "summary": "={{ 'Roof inspection \u2014 ' + $json.name + ' (' + $json.service + ')' }}",
+        "description": "={{ 'Customer: '+$json.name+'\\nEmail: '+$json.email+'\\nPhone: '+$json.phone+'\\nAddress: '+$json.address+'\\nProject: '+$json.project_description }}",
+        "additionalFields": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3
+    },
+    {
+      "id": "c41f20c2-9eaa-4aeb-80e9-d3881fd60640",
+      "name": "Build Appointment Record",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        1290
+      ],
+      "parameters": {
+        "jsCode": "\nconst r=$('Check Slot Availability').first().json;const ev=$input.first().json;\nreturn [{json:{appointment_id:'APT-'+Date.now(),customer_id:r.email,name:r.name,email:r.email,phone:r.phone,address:r.address,service:r.service,start_iso:r.start_iso,end_iso:r.end_iso,calendar_event_id:ev.id||'',status:'Inspection Scheduled',created_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "ae9b9621-95ca-4593-a42e-637aecb5d6ea",
+      "name": "Store Appointment",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        3120,
+        1290
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Appointments",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "3a9b35c4-f479-4ebc-b9a6-dbb48ed1d2b3",
+      "name": "CRM \u2014 Mark Inspection Scheduled",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        3380,
+        1290
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "8d0f6359-bf56-4981-9cf6-0f7f93581d54",
+      "name": "Send Inspection Confirmation",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        3640,
+        1290
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "Your roof inspection is confirmed \u2014 Desert Roof Concepts",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\nYour roof inspection is booked for '+$json.start_iso+'. Address: '+$json.address+'. Please make sure someone is home. Reply to this email to reschedule.\\n\\n\u2014 Desert Roof Concepts' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "e22e4837-09dd-4536-bb36-75598bc5e701",
+      "name": "Respond \u2014 Inspection Booked",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3900,
+        1290
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,booked:true,start:$\"Build Appointment Record\").first().json.start_iso}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "24238f10-315d-4fcf-8510-f5b6cc7e5cba",
+      "name": "Email Slot Alternatives",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        1490
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "That inspection time is taken \u2014 Desert Roof Concepts",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\nThe time you requested ('+$json.requested_datetime+') is already booked. Please reply with another time and we will confirm it.\\n\\n\u2014 Desert Roof Concepts' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "21fc728a-ba25-4b74-ba9b-621c38e9453f",
+      "name": "Respond \u2014 Slot Unavailable",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2860,
+        1490
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:false,booked:false,error:\"slot_unavailable\"}) }}",
+        "responseCode": 409
+      }
+    },
+    {
+      "id": "350f546d-0eb4-47c5-87cb-94aaaec8f998",
+      "name": "Sticky \u2014 5 AI Estimate + Human Approval",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        1660
+      ],
+      "parameters": {
+        "content": "## 5. AI ESTIMATE GENERATION\nDraft uses ONLY company-approved pricing rules in the Collect node (replace placeholder rates). Estimate is saved as Draft and emailed to owner; customer receives it ONLY after an estimate_decision=approved event.",
+        "height": 160,
+        "width": 760,
+        "color": 4
+      }
+    },
+    {
+      "id": "f4ff46c0-d0ee-4d93-9dc4-0802c6717340",
+      "name": "Collect Estimate Details and Pricing Rules",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        1860
+      ],
+      "parameters": {
+        "jsCode": "\n// COMPANY-APPROVED PRICING RULES \u2014 owner must replace these placeholder rates before use.\nconst PRICING={materials_per_sqft:null,labor_per_sqft:null,inspection_fee:null,tax_percent:null}; // e.g. 4.50, 3.25, 0, 8.3\nconst ev=$input.first().json;\nconst pricing_ready=Object.values(PRICING).every(v=>typeof v==='number');\nlet materials='',labor='',subtotal='',tax='',total='';\nif(pricing_ready&&ev.roof_size_sqft>0){\n  materials=+(ev.roof_size_sqft*PRICING.materials_per_sqft).toFixed(2);\n  labor=+(ev.roof_size_sqft*PRICING.labor_per_sqft).toFixed(2);\n  subtotal=+(materials+labor+PRICING.inspection_fee).toFixed(2);\n  tax=+(subtotal*PRICING.tax_percent/100).toFixed(2);\n  total=+(subtotal+tax).toFixed(2);\n}\nreturn [{json:{...ev,estimate_id:'EST-'+Date.now(),pricing_ready,materials_cost:materials,labor_cost:labor,subtotal,tax,total_estimate:total,estimate_status:'Draft \u2014 Pending Human Approval',created_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "10292620-b969-48c7-91b5-571d526bb812",
+      "name": "AI Agent \u2014 Draft Estimate",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.9,
+      "position": [
+        1820,
+        1860
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Write a clear draft roofing estimate using ONLY these facts (JSON): {{ JSON.stringify($json) }}. Include scope, materials, labor and totals exactly as given. If pricing_ready is false or any total is empty, write 'Pricing to be confirmed by our team' and do not state any amount.",
+        "options": {
+          "systemMessage": "You draft roofing estimates for Desert Roof Concepts. Use only the numbers provided; never invent or change prices, materials, guarantees, warranties or timelines. This is a DRAFT for human approval, not a final quote."
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 2
+    },
+    {
+      "id": "35405cd4-1769-4c57-b36b-8359201771fa",
+      "name": "OpenAI Chat Model \u2014 Estimate",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1820,
+        2040
+      ],
+      "parameters": {
+        "model": "gpt-4o-mini",
+        "options": {
+          "temperature": 0.2
+        }
+      }
+    },
+    {
+      "id": "3bc201c9-88aa-477e-b08a-830dccd12a0f",
+      "name": "Parse Estimate Draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2080,
+        1860
+      ],
+      "parameters": {
+        "jsCode": "\nconst base=$('Collect Estimate Details and Pricing Rules').first().json;\nreturn [{json:{...base,estimate_text:String($input.first().json.output||'')}}];\n"
+      }
+    },
+    {
+      "id": "fb9f61f5-c9a8-4c96-ae56-e892b9a2d69f",
+      "name": "Store Estimate Draft",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2340,
+        1860
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Estimates",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "22f53e15-a1c0-4b2c-9d5d-dab615be0c79",
+      "name": "Request Human Approval \u2014 Estimate",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        1860
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "PASTE_YOUR_OWNER_EMAIL_HERE",
+        "subject": "={{ 'Approve estimate draft ' + $json.estimate_id + ' for ' + $json.name }}",
+        "emailType": "text",
+        "message": "={{ 'A draft estimate needs your approval before it is sent to the customer.\\nEstimate ID: '+$json.estimate_id+'\\nCustomer: '+$json.name+' ('+$json.email+')\\nTotal: '+($json.total_estimate||'pricing not set')+'\\n\\n'+$json.estimate_text+'\\n\\nTo approve or reject, send event_type=estimate_decision with this estimate_id and decision=approved or rejected to the workflow webhook.' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "6a27edac-9491-4062-8e18-68b53861e766",
+      "name": "Respond \u2014 Estimate Draft Created",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2860,
+        1860
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,estimate_id:$\"Parse Estimate Draft\").first().json.estimate_id,status:$\"Parse Estimate Draft\").first().json.estimate_status}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "286bd448-32ae-4b1d-adbc-82766af55aa9",
+      "name": "Sticky \u2014 5b Estimate Decision",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        2140
+      ],
+      "parameters": {
+        "content": "## 5b. ESTIMATE DECISION (human approval gate)\napproved \u2192 estimate emailed to customer, CRM = Estimate Sent, follow-up clock starts. rejected \u2192 stored, team notified, customer gets nothing.",
+        "height": 150,
+        "width": 760,
+        "color": 4
+      }
+    },
+    {
+      "id": "aefb260e-5adf-45a8-9845-02ed87c725b5",
+      "name": "Read Estimates \u2014 Decision",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1560,
+        2340
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Estimates",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "5478dbdd-b85c-42a1-abe9-8e93407967cd",
+      "name": "Apply Estimate Decision",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        2340
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev=$('Validate and Normalize Event').first().json;\nconst rows=$input.all().map(i=>i.json);\nconst est=rows.find(r=>String(r.estimate_id)===ev.estimate_id);\nif(!est)throw new Error('estimate_id not found: '+ev.estimate_id);\nconst approved=ev.decision==='approved';\nreturn [{json:{...est,decision:ev.decision,approved,estimate_status:approved?'Approved \u2014 Sent to Customer':'Rejected by Human',status:approved?'Estimate Sent':(est.status||'Contacted'),followup_status:approved?'active':'stopped',followup_count:0,last_contact_at:new Date().toISOString(),updated_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "7ce94df8-ff13-4ebb-913c-7e32bd86d36f",
+      "name": "Update Estimate Decision",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2080,
+        2340
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Estimates",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "estimate_id"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "b425b1ba-a432-45b7-9c91-8fe743aaa953",
+      "name": "Estimate Approved by Human?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2340,
+        2340
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "6fad093e-8b0a-4f51-a528-a351a21a9622",
+              "leftValue": "={{ $json.approved }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "28ab327e-e229-4445-a99c-997c0f805cb2",
+      "name": "Send Approved Estimate to Customer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        2250
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "Your roofing estimate \u2014 Desert Roof Concepts",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\nHere is your estimate ('+$json.estimate_id+'):\\n\\n'+$json.estimate_text+'\\n\\nReply to this email to approve or ask questions.\\n\\n\u2014 Desert Roof Concepts' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "931b4826-68ea-4795-8f4e-a059986a686d",
+      "name": "CRM \u2014 Mark Estimate Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2860,
+        2250
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "928e81f3-6f94-44e0-8d87-a27009bd8cc3",
+      "name": "Respond \u2014 Estimate Sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        2250
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,estimate_id:$\"Apply Estimate Decision\").first().json.estimate_id,sent:true}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "10f96d67-525f-4b96-8482-83689d587a01",
+      "name": "Notify Team \u2014 Estimate Rejected",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        2450
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "PASTE_YOUR_TEAM_EMAIL_HERE",
+        "subject": "={{ 'Estimate rejected: ' + $json.estimate_id }}",
+        "emailType": "text",
+        "message": "={{ 'Estimate '+$json.estimate_id+' for '+$json.name+' was rejected in human review and was NOT sent to the customer.' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "b6b5bb2e-a643-42f5-95e0-33d88141395b",
+      "name": "Respond \u2014 Estimate Rejected",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2860,
+        2450
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,estimate_id:$\"Apply Estimate Decision\").first().json.estimate_id,sent:false}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "f8313b15-7865-486f-be83-5bc0451b5a93",
+      "name": "Sticky \u2014 6 Automatic Follow-Ups",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        2620
+      ],
+      "parameters": {
+        "content": "## 6. AUTOMATIC FOLLOW-UPS\nDaily 9 AM: customers in Estimate Sent with no contact for 3+ days get a follow-up (max 3). customer_reply events set followup_status=stopped, so replies/declines end follow-ups permanently.",
+        "height": 160,
+        "width": 760,
+        "color": 5
+      }
+    },
+    {
+      "id": "75e7e47a-ccb3-47a6-923b-14c0dfc97e33",
+      "name": "Schedule \u2014 Daily Follow-Ups",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        2820
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "f9a92d6c-a800-4e12-98be-704e6ac1dec8",
+      "name": "Read CRM \u2014 Follow-Ups",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        260,
+        2820
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "06dd87f3-0840-4ad0-a7f4-c8d332607d93",
+      "name": "Select Follow-Ups Due",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        2820
+      ],
+      "parameters": {
+        "jsCode": "\nconst FOLLOW_UP_AFTER_DAYS=3, MAX_FOLLOW_UPS=3;\nconst now=Date.now();\nreturn $input.all().map(i=>i.json)\n .filter(r=>r.status==='Estimate Sent'&&String(r.followup_status||'active')==='active'&&Number(r.followup_count||0)<MAX_FOLLOW_UPS)\n .filter(r=>{const last=new Date(r.last_contact_at||r.updated_at||0).getTime();return last&&now-last>=FOLLOW_UP_AFTER_DAYS*86400000;})\n .map(r=>({json:{...r,followup_count:Number(r.followup_count||0)+1,last_contact_at:new Date().toISOString(),updated_at:new Date().toISOString()}}));\n"
+      }
+    },
+    {
+      "id": "611c8a71-cfe4-4f84-a2d9-4ac1ba920ff9",
+      "name": "Send Follow-Up Email",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        780,
+        2820
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "Following up on your roofing estimate \u2014 Desert Roof Concepts",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\nJust following up on the estimate we sent for your '+$json.service+'. Happy to answer questions or adjust the scope \u2014 just reply to this email. If you have decided not to proceed, let us know and we will close the file.\\n\\n\u2014 Desert Roof Concepts' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "30ae8a4b-87db-441e-8891-bd0a6b4f78b9",
+      "name": "CRM \u2014 Mark Follow-Up Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1040,
+        2820
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "9b536029-d264-4b3a-af37-b853e52836ed",
+      "name": "Stop Follow-Ups on Reply",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        2820
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev=$input.first().json;\nconst declined=ev.reply_type==='declined'||/\\b(not interested|no thanks|decline|stop|unsubscribe)\\b/i.test(ev.message||'');\nreturn [{json:{...ev,followup_status:'stopped',status:declined?'Completed':'Contacted',reply_outcome:declined?'declined':'replied',last_contact_at:new Date().toISOString(),updated_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "1408fcc4-472f-40f2-8f75-9fde20b5c276",
+      "name": "CRM \u2014 Stop Follow-Ups",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1820,
+        2820
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "9a714f60-05f4-4a8b-8ba8-f922f584548c",
+      "name": "Respond \u2014 Reply Recorded",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2080,
+        2820
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,followups_stopped:true,outcome:$\"Stop Follow-Ups on Reply\").first().json.reply_outcome}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "788e1fb1-ebaf-4e54-8e6c-4820cb588386",
+      "name": "Sticky \u2014 7 Invoice Automation",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        3100
+      ],
+      "parameters": {
+        "content": "## 7. INVOICE AUTOMATION\nInvoice is created only from a human-approved estimate, emailed to customer, tracked as Unpaid. It becomes Paid ONLY via payment_confirmation with a payment reference \u2014 never automatically.",
+        "height": 160,
+        "width": 760,
+        "color": 6
+      }
+    },
+    {
+      "id": "6dc0c3ee-b160-4ded-9907-18f84f2b8cda",
+      "name": "Read Estimates \u2014 Invoice Check",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1560,
+        3300
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Estimates",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "92ba2522-1ba1-40bd-8ec8-0b3453a315ee",
+      "name": "Verify Approved Estimate and Build Invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        3300
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev=$('Validate and Normalize Event').first().json;\nconst rows=$input.all().map(i=>i.json);\nconst est=rows.find(r=>String(r.estimate_id)===ev.estimate_id);\nconst approved=!!est&&String(est.estimate_status||'').indexOf('Approved')===0;\nconst amount=approved?Number(est.total_estimate)||0:0;\nreturn [{json:{...ev,...(est||{}),estimate_approved:approved,invoice_id:'INV-'+Date.now(),invoice_amount:amount,payment_status:'Unpaid',invoice_status:'Sent \u2014 Unpaid',issued_at:new Date().toISOString(),due_date:new Date(Date.now()+14*86400000).toISOString().slice(0,10)}}];\n"
+      }
+    },
+    {
+      "id": "3237fe26-8678-4238-be56-cbbc893e5f39",
+      "name": "Estimate Approved for Invoice?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        3300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "990a866f-77c0-4e98-9a4f-2271a0dbf3db",
+              "leftValue": "={{ $json.estimate_approved }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "63b8ff95-fe5d-4dea-8d68-7faecf419f8c",
+      "name": "Store Invoice",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2340,
+        3210
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Invoices",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "b1f59ccf-0a72-4cdd-bf2a-149812fc2ab3",
+      "name": "Send Invoice to Customer",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        3210
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ 'Invoice ' + $json.invoice_id + ' \u2014 Desert Roof Concepts' }}",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\nInvoice '+$json.invoice_id+' for estimate '+$json.estimate_id+'.\\nAmount due: '+$json.invoice_amount+'\\nDue date: '+$json.due_date+'\\n\\nThank you for choosing Desert Roof Concepts.' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "795d210c-901c-4bbe-81c0-f399ba007cae",
+      "name": "CRM \u2014 Mark Invoice Sent",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2860,
+        3210
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "c381f23a-02ab-4d48-ba88-9572eb0a0702",
+      "name": "Respond \u2014 Invoice Sent",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        3120,
+        3210
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,invoice_id:$\"Verify Approved Estimate and Build Invoice\").first().json.invoice_id,payment_status:\"Unpaid\"}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "282d79d6-d721-435e-9299-004ccd4402f4",
+      "name": "Respond \u2014 Invoice Blocked",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2340,
+        3410
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:false,error:\"estimate_not_approved_invoice_not_created\"}) }}",
+        "responseCode": 422
+      }
+    },
+    {
+      "id": "9ab7b711-4f1d-450c-9b41-906a01e658e6",
+      "name": "Sticky \u2014 7b Payment Confirmation",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        3580
+      ],
+      "parameters": {
+        "content": "## 7b. PAYMENT CONFIRMATION\nPaid status requires invoice_id + payment_reference + confirmed_by. Missing proof = invoice stays Unpaid and the attempt is logged.",
+        "height": 150,
+        "width": 760,
+        "color": 6
+      }
+    },
+    {
+      "id": "3a4d68bd-f638-4c5c-a83e-5a07f94c0d6d",
+      "name": "Read Invoices \u2014 Payment Check",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1300,
+        3780
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Invoices",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "2dbdf41f-3353-4b72-85f4-e6b89824e935",
+      "name": "Validate Payment Confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        3780
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev=$('Validate and Normalize Event').first().json;\nconst inv=$input.all().map(i=>i.json).find(r=>String(r.invoice_id)===ev.invoice_id)||{};\nObject.assign(ev,{name:ev.name||inv.name||'',email:ev.email||inv.email||''});\nconst confirmed=!!(ev.invoice_id&&ev.payment_reference&&ev.payment_confirmed_by);\nreturn [{json:{...ev,payment_confirmed:confirmed,payment_status:confirmed?'Paid':'Unpaid',invoice_status:confirmed?'Paid':'Unpaid \u2014 confirmation rejected',paid_at:confirmed?new Date().toISOString():'',updated_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "cc2ed500-86a2-4e75-84db-938cee078666",
+      "name": "Payment Proof Provided?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1820,
+        3780
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "2c0f3d04-8831-40e4-b8d4-61eb95e7d319",
+              "leftValue": "={{ $json.payment_confirmed }}",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7ca55a98-a9f8-4c08-9f26-d3184a0bd222",
+      "name": "Mark Invoice Paid",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2080,
+        3690
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Invoices",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "invoice_id"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "65f2dba8-b563-4b9c-add8-e3988d481591",
+      "name": "CRM \u2014 Mark Invoice Paid",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2340,
+        3690
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "426be953-089b-4769-a54b-4a8eaa11da0f",
+      "name": "Send Payment Receipt",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2600,
+        3690
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "Payment received \u2014 Desert Roof Concepts",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\nWe received your payment for invoice '+$json.invoice_id+' (reference: '+$json.payment_reference+'). Thank you!\\n\\n\u2014 Desert Roof Concepts' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "fedf9263-c7c0-417b-abf5-c4c4ea6a8333",
+      "name": "Respond \u2014 Payment Recorded",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2860,
+        3690
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,invoice_id:$\"Validate Payment Confirmation\").first().json.invoice_id,payment_status:\"Paid\"}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "0066600a-5793-4925-a076-15a398abfc5e",
+      "name": "Log Rejected Payment Claim",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2080,
+        3890
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "ErrorLog",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "4486c684-acbc-4d98-b503-ce6afd79a166",
+      "name": "Respond \u2014 Payment Not Confirmed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2340,
+        3890
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:false,error:\"payment_proof_required_invoice_remains_unpaid\"}) }}",
+        "responseCode": 422
+      }
+    },
+    {
+      "id": "55731335-d7ca-4529-9b88-0178170f0338",
+      "name": "Sticky \u2014 8 Project Tracking",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        4060
+      ],
+      "parameters": {
+        "content": "## 8. PROJECT TRACKING\nStatus updates (New Lead \u2192 Completed) are stored in Projects + CRM; customer and internal team are both notified on every change.",
+        "height": 150,
+        "width": 760,
+        "color": 7
+      }
+    },
+    {
+      "id": "9f909721-3faf-47af-ab2b-a637665dc2e6",
+      "name": "Build Project Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        4260
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev=$input.first().json;\nreturn [{json:{...ev,project_id:ev.project_id||('PRJ-'+ev.email),project_status:ev.status,updated_at:new Date().toISOString()}}];\n"
+      }
+    },
+    {
+      "id": "27cbe487-989c-4c4d-8544-8b76bc4c0ee3",
+      "name": "Store Project Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1820,
+        4260
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Projects",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "project_id"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "df730c5d-1cec-4258-b7a4-11f5f4648bfc",
+      "name": "CRM \u2014 Update Project Status",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        2080,
+        4260
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "appendOrUpdate",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [
+            "email"
+          ],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "f12d0b1c-14fa-414a-bb6e-440f65b628f1",
+      "name": "Notify Customer \u2014 Project Update",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2340,
+        4170
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "={{ $json.email }}",
+        "subject": "={{ 'Project update: ' + $json.status + ' \u2014 Desert Roof Concepts' }}",
+        "emailType": "text",
+        "message": "={{ 'Hello '+$json.name+',\\n\\nYour roofing project status is now: '+$json.status+'. We will keep you posted on the next step.\\n\\n\u2014 Desert Roof Concepts' }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "afae0b0a-25d4-4da6-ad89-9a0226cc9e0b",
+      "name": "Notify Team \u2014 Project Status Changed",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2340,
+        4370
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "PASTE_YOUR_TEAM_EMAIL_HERE",
+        "subject": "={{ 'Project ' + $json.project_id + ' now ' + $json.status }}",
+        "emailType": "text",
+        "message": "={{ 'Project status changed.\\nProject: '+$json.project_id+'\\nCustomer: '+$json.name+' ('+$json.email+')\\nNew status: '+$json.status }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "e5ed3c60-be89-4bcd-b800-bb1aaa50765f",
+      "name": "Respond \u2014 Project Updated",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.4,
+      "position": [
+        2600,
+        4260
+      ],
+      "parameters": {
+        "options": {},
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({success:true,project_id:$\"Build Project Update\").first().json.project_id,status:$\"Build Project Update\").first().json.status}) }}",
+        "responseCode": 200
+      }
+    },
+    {
+      "id": "120baa3e-ae1b-4bad-bc1e-a36985fc37bd",
+      "name": "Sticky \u2014 9 Daily Business Report",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        4540
+      ],
+      "parameters": {
+        "content": "## 9. BUSINESS REPORTING\nDaily 6 PM summary to owner: today's leads, appointments, estimates, invoices (paid/unpaid), completed projects.",
+        "height": 150,
+        "width": 760,
+        "color": 4
+      }
+    },
+    {
+      "id": "335e316d-1dba-4366-8285-99f299820907",
+      "name": "Schedule \u2014 Daily Report",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        4740
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 18 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "5ccb16f4-f694-48e7-b624-50262138bdbd",
+      "name": "Report \u2014 Read Leads",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        260,
+        4740
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Leads",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "481d60fd-e9f3-4ffe-b760-66e57fb83fa8",
+      "name": "Report \u2014 Read CRM",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        520,
+        4740
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "CRM",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "392ddec8-95eb-479c-a960-e2c545b8f4d1",
+      "name": "Report \u2014 Read Appointments",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        780,
+        4740
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Appointments",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "65fc9867-ff84-4cb3-a161-3823718b54c2",
+      "name": "Report \u2014 Read Estimates",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1040,
+        4740
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Estimates",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "67515c5f-0a90-42ce-8f96-1b22f9b5f155",
+      "name": "Report \u2014 Read Invoices",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1300,
+        4740
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Invoices",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "4bb11c54-2333-4cf1-80cd-49f7a4e68a8d",
+      "name": "Report \u2014 Read Projects",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        1560,
+        4740
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "read",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "Projects",
+        "options": {},
+        "returnAll": true
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": true
+    },
+    {
+      "id": "3682c0ce-a7f0-4c1f-a810-8b060bfca5f8",
+      "name": "Build Daily Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1820,
+        4740
+      ],
+      "parameters": {
+        "jsCode": "\nconst today=new Date().toISOString().slice(0,10);\nconst rows=n=>{try{return $(n).all().map(i=>i.json);}catch(e){return[];}};\nconst leads=rows('Report \u2014 Read Leads'),crm=rows('Report \u2014 Read CRM'),apts=rows('Report \u2014 Read Appointments'),\nests=rows('Report \u2014 Read Estimates'),invs=rows('Report \u2014 Read Invoices'),projs=rows('Report \u2014 Read Projects');\nconst isToday=v=>String(v||'').slice(0,10)===today;\nconst countBy=(arr,key)=>arr.reduce((a,r)=>{const k=r[key]||'unknown';a[k]=(a[k]||0)+1;return a;},{});\nconst unpaid=invs.filter(i=>i.payment_status!=='Paid');\nconst report=[\n 'Desert Roof Concepts \u2014 daily summary for '+today,'',\n 'New leads today: '+leads.filter(l=>isToday(l.received_at||l.created_at)).length+' (total leads: '+leads.length+')',\n 'CRM by status: '+JSON.stringify(countBy(crm,'status')),\n 'Inspections scheduled: '+apts.length+' (today: '+apts.filter(a=>isToday(a.start_iso)).length+')',\n 'Estimates: '+ests.length+' '+JSON.stringify(countBy(ests,'estimate_status')),\n 'Invoices: '+invs.length+', paid: '+invs.filter(i=>i.payment_status==='Paid').length+', unpaid: '+unpaid.length+' (unpaid total: '+unpaid.reduce((a,i)=>a+(Number(i.invoice_amount)||0),0).toFixed(2)+')',\n 'Projects: '+projs.length+' '+JSON.stringify(countBy(projs,'project_status')),\n 'Completed projects: '+projs.filter(p=>p.project_status==='Completed').length\n].join('\\n');\nreturn [{json:{report_date:today,report}}];\n"
+      }
+    },
+    {
+      "id": "49823f84-69b6-4082-9567-38896b2d1463",
+      "name": "Email Daily Summary to Owner",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        2080,
+        4740
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "PASTE_YOUR_OWNER_EMAIL_HERE",
+        "subject": "={{ 'Daily summary \u2014 Desert Roof Concepts (' + $json.report_date + ')' }}",
+        "emailType": "text",
+        "message": "={{ $json.report }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "id": "6ab40217-991e-4b06-8849-1f9a973fb49a",
+      "name": "Sticky \u2014 Error Handling",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        5020
+      ],
+      "parameters": {
+        "content": "## ERROR HANDLING + LOGGING\nSet this workflow as its own Error Workflow (Settings). Failures are logged to ErrorLog and emailed to the owner. External nodes retry 3x.",
+        "height": 150,
+        "width": 760,
+        "color": 3
+      }
+    },
+    {
+      "id": "2d1c5605-9e12-4f33-9371-3537d27f1f92",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        5220
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "32faf642-d666-4b28-8756-8c3285a83d92",
+      "name": "Format Error Log",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        5220
+      ],
+      "parameters": {
+        "jsCode": "\nconst e=$input.first().json;\nreturn [{json:{logged_at:new Date().toISOString(),workflow:(e.workflow&&e.workflow.name)||'Desert Roof Concepts',node:(e.execution&&e.execution.lastNodeExecuted)||'',error:(e.execution&&e.execution.error&&e.execution.error.message)||JSON.stringify(e).slice(0,1000)}}];\n"
+      }
+    },
+    {
+      "id": "465efa50-d166-4cb2-acd8-aa51225552a2",
+      "name": "Log Error in Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4,
+      "position": [
+        520,
+        5220
+      ],
+      "parameters": {
+        "resource": "sheet",
+        "operation": "append",
+        "documentId": "PASTE_YOUR_GOOGLE_SHEET_ID_HERE",
+        "sheetName": "ErrorLog",
+        "options": {},
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null,
+          "matchingColumns": [],
+          "schema": []
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000,
+      "alwaysOutputData": false
+    },
+    {
+      "id": "9f476544-edef-47b9-9158-4342ba285f5f",
+      "name": "Alert Owner \u2014 Workflow Error",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        780,
+        5220
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "send",
+        "sendTo": "PASTE_YOUR_OWNER_EMAIL_HERE",
+        "subject": "Workflow error \u2014 Desert Roof Concepts automation",
+        "emailType": "text",
+        "message": "={{ 'An automation error occurred.\\nNode: '+$json.node+'\\nError: '+$json.error+'\\nTime: '+$json.logged_at }}",
+        "options": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Webhook \u2014 Desert Roof Intake": {
+      "main": [
+        [
+          {
+            "node": "Verify Webhook Secret",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Webhook Secret": {
+      "main": [
+        [
+          {
+            "node": "Authorized?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorized?": {
+      "main": [
+        [
+          {
+            "node": "Validate and Normalize Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond \u2014 Unauthorized",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and Normalize Event": {
+      "main": [
+        [
+          {
+            "node": "Valid Event?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid Event?": {
+      "main": [
+        [
+          {
+            "node": "Switch \u2014 Route Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond \u2014 Invalid Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch \u2014 Route Event": {
+      "main": [
+        [
+          {
+            "node": "Read CRM \u2014 Dedup Check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "AI Agent \u2014 Customer Support",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare Inspection Slot",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect Estimate Details and Pricing Rules",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Estimates \u2014 Decision",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Estimates \u2014 Invoice Check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Read Invoices \u2014 Payment Check",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Project Update",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Stop Follow-Ups on Reply",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond \u2014 Unknown Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CRM \u2014 Dedup Check": {
+      "main": [
+        [
+          {
+            "node": "Check Duplicate Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Duplicate Customer": {
+      "main": [
+        [
+          {
+            "node": "Existing Customer?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Existing Customer?": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Update Existing Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "CRM \u2014 Create New Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Update Existing Customer": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Create New Customer": {
+      "main": [
+        [
+          {
+            "node": "Store Lead in Google Sheets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Lead in Google Sheets": {
+      "main": [
+        [
+          {
+            "node": "Notify Team \u2014 New Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Team \u2014 New Lead": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Lead Received",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model \u2014 Support": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent \u2014 Customer Support",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent \u2014 Customer Support": {
+      "main": [
+        [
+          {
+            "node": "Parse AI Support Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse AI Support Reply": {
+      "main": [
+        [
+          {
+            "node": "Log Support Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Support Conversation": {
+      "main": [
+        [
+          {
+            "node": "Escalate to Human?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate to Human?": {
+      "main": [
+        [
+          {
+            "node": "Escalate to Human Employee",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send AI Reply to Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Escalate to Human Employee": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Support Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send AI Reply to Customer": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Support Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Inspection Slot": {
+      "main": [
+        [
+          {
+            "node": "Calendar \u2014 Get Day Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar \u2014 Get Day Events": {
+      "main": [
+        [
+          {
+            "node": "Check Slot Availability",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Slot Availability": {
+      "main": [
+        [
+          {
+            "node": "Slot Available?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Slot Available?": {
+      "main": [
+        [
+          {
+            "node": "Calendar \u2014 Book Roof Inspection",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Email Slot Alternatives",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Calendar \u2014 Book Roof Inspection": {
+      "main": [
+        [
+          {
+            "node": "Build Appointment Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Appointment Record": {
+      "main": [
+        [
+          {
+            "node": "Store Appointment",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Appointment": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Mark Inspection Scheduled",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Mark Inspection Scheduled": {
+      "main": [
+        [
+          {
+            "node": "Send Inspection Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Inspection Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Inspection Booked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Slot Alternatives": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Slot Unavailable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model \u2014 Estimate": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent \u2014 Draft Estimate",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect Estimate Details and Pricing Rules": {
+      "main": [
+        [
+          {
+            "node": "AI Agent \u2014 Draft Estimate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent \u2014 Draft Estimate": {
+      "main": [
+        [
+          {
+            "node": "Parse Estimate Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Estimate Draft": {
+      "main": [
+        [
+          {
+            "node": "Store Estimate Draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Estimate Draft": {
+      "main": [
+        [
+          {
+            "node": "Request Human Approval \u2014 Estimate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request Human Approval \u2014 Estimate": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Estimate Draft Created",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Estimates \u2014 Decision": {
+      "main": [
+        [
+          {
+            "node": "Apply Estimate Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Apply Estimate Decision": {
+      "main": [
+        [
+          {
+            "node": "Update Estimate Decision",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Estimate Decision": {
+      "main": [
+        [
+          {
+            "node": "Estimate Approved by Human?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estimate Approved by Human?": {
+      "main": [
+        [
+          {
+            "node": "Send Approved Estimate to Customer",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify Team \u2014 Estimate Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Approved Estimate to Customer": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Mark Estimate Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Mark Estimate Sent": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Estimate Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Team \u2014 Estimate Rejected": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Estimate Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule \u2014 Daily Follow-Ups": {
+      "main": [
+        [
+          {
+            "node": "Read CRM \u2014 Follow-Ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read CRM \u2014 Follow-Ups": {
+      "main": [
+        [
+          {
+            "node": "Select Follow-Ups Due",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select Follow-Ups Due": {
+      "main": [
+        [
+          {
+            "node": "Send Follow-Up Email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Follow-Up Email": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Mark Follow-Up Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Stop Follow-Ups on Reply": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Stop Follow-Ups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Stop Follow-Ups": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Reply Recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Estimates \u2014 Invoice Check": {
+      "main": [
+        [
+          {
+            "node": "Verify Approved Estimate and Build Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verify Approved Estimate and Build Invoice": {
+      "main": [
+        [
+          {
+            "node": "Estimate Approved for Invoice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Estimate Approved for Invoice?": {
+      "main": [
+        [
+          {
+            "node": "Store Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond \u2014 Invoice Blocked",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Invoice": {
+      "main": [
+        [
+          {
+            "node": "Send Invoice to Customer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Invoice to Customer": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Mark Invoice Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Mark Invoice Sent": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Invoice Sent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Invoices \u2014 Payment Check": {
+      "main": [
+        [
+          {
+            "node": "Validate Payment Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Payment Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Payment Proof Provided?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Payment Proof Provided?": {
+      "main": [
+        [
+          {
+            "node": "Mark Invoice Paid",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Rejected Payment Claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Invoice Paid": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Mark Invoice Paid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Mark Invoice Paid": {
+      "main": [
+        [
+          {
+            "node": "Send Payment Receipt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Payment Receipt": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Payment Recorded",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Rejected Payment Claim": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Payment Not Confirmed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Project Update": {
+      "main": [
+        [
+          {
+            "node": "Store Project Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Project Status": {
+      "main": [
+        [
+          {
+            "node": "CRM \u2014 Update Project Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CRM \u2014 Update Project Status": {
+      "main": [
+        [
+          {
+            "node": "Notify Customer \u2014 Project Update",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Notify Team \u2014 Project Status Changed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Customer \u2014 Project Update": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Project Updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify Team \u2014 Project Status Changed": {
+      "main": [
+        [
+          {
+            "node": "Respond \u2014 Project Updated",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule \u2014 Daily Report": {
+      "main": [
+        [
+          {
+            "node": "Report \u2014 Read Leads",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report \u2014 Read Leads": {
+      "main": [
+        [
+          {
+            "node": "Report \u2014 Read CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report \u2014 Read CRM": {
+      "main": [
+        [
+          {
+            "node": "Report \u2014 Read Appointments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report \u2014 Read Appointments": {
+      "main": [
+        [
+          {
+            "node": "Report \u2014 Read Estimates",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report \u2014 Read Estimates": {
+      "main": [
+        [
+          {
+            "node": "Report \u2014 Read Invoices",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report \u2014 Read Invoices": {
+      "main": [
+        [
+          {
+            "node": "Report \u2014 Read Projects",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Report \u2014 Read Projects": {
+      "main": [
+        [
+          {
+            "node": "Build Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily Report": {
+      "main": [
+        [
+          {
+            "node": "Email Daily Summary to Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error Log",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error Log": {
+      "main": [
+        [
+          {
+            "node": "Log Error in Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Log Error in Sheet": {
+      "main": [
+        [
+          {
+            "node": "Alert Owner \u2014 Workflow Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "America/Phoenix"
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}
