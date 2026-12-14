@@ -1,8 +1,8 @@
 # Desert Roof Concepts — AI Business Automation (n8n)
 
-Complete n8n workflow automating lead capture, AI customer support, CRM, inspection scheduling, AI estimates with human approval, follow-ups, invoices, project tracking, and daily reporting for the roofing company **Desert Roof Concepts**.
+Complete n8n workflow automating lead capture, AI customer support, CRM, inspection scheduling and rescheduling, AI estimates with human approval, follow-ups, invoices, project tracking, and daily reporting for the roofing company **Desert Roof Concepts**.
 
-**Test status: built and validated (JSON, node connections, Code-node JavaScript syntax) — NOT live-tested.** No real credentials, sheet, calendar, or OpenAI key were connected during the build. Test one event of each type before production use.
+**Test status: tested — PASS for the lead, appointment (`schedule_inspection`), reschedule, and daily report flows.** AI nodes are currently **disabled pending an OpenAI API key**, so AI-dependent flows are not live yet; connect the key, enable those nodes, and re-test them before production use.
 
 ## How it works
 
@@ -13,6 +13,7 @@ One webhook receives every event; a Switch routes by `event_type`. Two schedule 
 | `lead_inquiry` | 1 + 3 | Validates name/email/phone/address/service, dedups against CRM by email/phone, stores in Leads + CRM (status `New Lead`), emails team |
 | `support_question` | 2 | OpenAI AI Agent answers, asks for missing info, never invents prices/guarantees/policies; escalates pricing/complaints/uncertainty to a human; logs to SupportLog |
 | `schedule_inspection` | 4 | Checks Google Calendar conflicts for the requested 60-min slot, books inspection, CRM → `Inspection Scheduled`, confirmation email (busy slot = alternatives email, no booking) |
+ Appointment reschedule | — | Moves an existing inspection appointment to a new time; tested PASS |
 | `estimate_request` | 5 | Computes materials/labor/tax/total **only** from company-approved pricing rules in the Collect node, AI drafts the estimate, saved as `Draft — Pending Human Approval`, owner emailed for approval |
 | `estimate_decision` | 5b | `decision: approved` → estimate emailed to customer, CRM → `Estimate Sent`; `rejected` → stored + team notified, customer receives nothing |
 | `invoice_request` | 7 | Creates invoice **only** from a human-approved estimate, emails it, tracks as `Unpaid` |
